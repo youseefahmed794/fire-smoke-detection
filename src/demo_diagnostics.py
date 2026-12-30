@@ -114,7 +114,6 @@ def diagnose_video(video, model, screen_model, start, end, output_path, report_p
     capture = writer = detector = None
     records = []
     processed = 0
-    completed = False
     started = time.monotonic()
     data = {"completed": False, "interval_seconds": [start, end], "frames": records,
             "output_path": str(output_path), "report_path": str(report_path),
@@ -122,75 +121,74 @@ def diagnose_video(video, model, screen_model, start, end, output_path, report_p
             "model_path": str(model), "model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
             "screen_model_sha256": hashlib.sha256(screen_model.read_bytes()).hexdigest()}
     try:
-        capture = capture_factory(str(video))
-        if not capture.isOpened():
-            raise RuntimeError("Diagnostic source could not be opened")
-        fps = float(capture.get(cv2.CAP_PROP_FPS))
-        if not math.isfinite(fps) or fps <= 0:
-            raise RuntimeError("Source FPS is unavailable")
-        data["source_fps"] = fps
-        detector = detector_factory(model, screen_model_path=screen_model, device="cpu",
-                                    raise_errors=True, capture_decisions=True, uncertain_labels=True)
-        data["settings"] = {"min_confidence": detector.min_confidence,
-                            "smoke_confidence": detector.smoke_confidence,
-                            "iou_threshold": detector.iou_threshold,
-                            "flicker_threshold": detector.flicker_threshold,
-                            "flicker_buffer_size": detector.flicker_buffer.maxlen,
-                            "target_height": detector.target_height,
-                            "screen_confidence": 0.3}
-        while processed / fps < end:
-            if (deadline is not None and time.monotonic() >= deadline) or (should_stop and should_stop()):
-                raise TimeoutError("Diagnostic interval did not finish within the time limit")
-            ok, frame = capture.read()
-            if not ok:
-                raise RuntimeError("Source ended before the requested diagnostic interval")
-            annotated, status = detector.process_frame(frame)
-            timestamp = processed / fps
-            if timestamp >= start:
-                record = detector.last_decision
-                if record is None:
-                    raise RuntimeError("Detector did not provide decision diagnostics")
-                record["source_seconds"] = round(timestamp, 6)
-                record["frame_index"] = processed
-                records.append(record)
-                panel = diagnostic_frame(annotated, record)
-                if writer is None:
-                    if writer_factory is None:
-                        writer_factory = lambda path, rate, size: cv2.VideoWriter(
-                            str(path), cv2.VideoWriter_fourcc(*"mp4v"), rate, size)
-                    writer = writer_factory(output_path, fps, (panel.shape[1], panel.shape[0]))
-                    if not writer.isOpened():
-                        raise RuntimeError("Diagnostic video writer could not be opened")
-                writer.write(panel)
-            processed += 1
-            if processed % 100 == 0:
-                data.update(frames_processed_including_warmup=processed, frames_written=len(records))
-                report_path.write_text(json.dumps(data))
-                print("DIAGNOSTIC_PROGRESS " + json.dumps({"frames_processed": processed,
-                      "source_seconds": round(timestamp, 3), "interval_frames": len(records),
-                      "elapsed_seconds": round(time.monotonic() - started, 3)}), flush=True)
-        completed = True
+        try:
+            capture = capture_factory(str(video))
+            if not capture.isOpened():
+                raise RuntimeError("Diagnostic source could not be opened")
+            fps = float(capture.get(cv2.CAP_PROP_FPS))
+            if not math.isfinite(fps) or fps <= 0:
+                raise RuntimeError("Source FPS is unavailable")
+            data["source_fps"] = fps
+            detector = detector_factory(model, screen_model_path=screen_model, device="cpu",
+                                        raise_errors=True, capture_decisions=True, uncertain_labels=True)
+            data["settings"] = {"min_confidence": detector.min_confidence,
+                                "smoke_confidence": detector.smoke_confidence,
+                                "iou_threshold": detector.iou_threshold,
+                                "flicker_threshold": detector.flicker_threshold,
+                                "flicker_buffer_size": detector.flicker_buffer.maxlen,
+                                "target_height": detector.target_height,
+                                "screen_confidence": 0.3}
+            while processed / fps < end:
+                if (deadline is not None and time.monotonic() >= deadline) or (should_stop and should_stop()):
+                    raise TimeoutError("Diagnostic interval did not finish within the time limit")
+                ok, frame = capture.read()
+                if not ok:
+                    raise RuntimeError("Source ended before the requested diagnostic interval")
+                annotated, status = detector.process_frame(frame)
+                timestamp = processed / fps
+                if timestamp >= start:
+                    record = detector.last_decision
+                    if record is None:
+                        raise RuntimeError("Detector did not provide decision diagnostics")
+                    record["source_seconds"] = round(timestamp, 6)
+                    record["frame_index"] = processed
+                    panel = diagnostic_frame(annotated, record)
+                    if writer is None:
+                        if writer_factory is None:
+                            writer_factory = lambda path, rate, size: cv2.VideoWriter(
+                                str(path), cv2.VideoWriter_fourcc(*"mp4v"), rate, size)
+                        writer = writer_factory(output_path, fps, (panel.shape[1], panel.shape[0]))
+                        if not writer.isOpened():
+                            raise RuntimeError("Diagnostic video writer could not be opened")
+                    writer.write(panel)
+                    records.append(record)
+                processed += 1
+                if processed % 100 == 0:
+                    data.update(frames_processed_including_warmup=processed, frames_written=len(records))
+                    report_path.write_text(json.dumps(data))
+                    print("DIAGNOSTIC_PROGRESS " + json.dumps({"frames_processed": processed,
+                          "source_seconds": round(timestamp, 3), "interval_frames": len(records),
+                          "elapsed_seconds": round(time.monotonic() - started, 3)}), flush=True)
+        finally:
+            try:
+                if writer is not None:
+                    writer.release()
+            finally:
+                if capture is not None:
+                    capture.release()
+        if not records:
+            raise RuntimeError("No diagnostic interval frames were recorded")
+        # Keep a readable, incomplete checkpoint while decoding the saved file.
+        data.update(frames_processed_including_warmup=processed, frames_written=len(records))
+        report_path.write_text(json.dumps(data) + "\n")
+        data["output_verification"] = verify_video(output_path, len(records))
+        data["completed"] = True
     except BaseException as error:
         data["error"] = type(error).__name__ + ": " + str(error)
         raise
     finally:
-        try:
-            if writer is not None:
-                writer.release()
-        finally:
-            if capture is not None:
-                capture.release()
-            data.update(completed=completed, frames_processed_including_warmup=processed,
-                        frames_written=len(records), elapsed_seconds=round(time.monotonic() - started, 3),
-                        summary=summarize(records))
-            report_path.write_text(json.dumps(data, indent=2) + "\n")
-    if not records:
-        raise RuntimeError("No diagnostic interval frames were recorded")
-    try:
-        data["output_verification"] = verify_video(output_path, len(records))
-    except Exception as error:
-        data.update(completed=False, error=type(error).__name__ + ": " + str(error))
+        data.update(frames_processed_including_warmup=processed, frames_written=len(records),
+                    elapsed_seconds=round(time.monotonic() - started, 3),
+                    summary=summarize(records))
         report_path.write_text(json.dumps(data, indent=2) + "\n")
-        raise
-    report_path.write_text(json.dumps(data, indent=2) + "\n")
     return {key: value for key, value in data.items() if key != "frames"}

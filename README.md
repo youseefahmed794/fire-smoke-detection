@@ -255,6 +255,28 @@ outputs are not included in a checkout. The expected count must be the recorded
 `frames_written`, not an assumed full-source count for a partial run.
 Missing assets and output-verification failures produce errors.
 
+### Diagnostic report completion
+
+A diagnostic interval must include a frame at a source timestamp inside
+`[start, end)`. For example, at 30 FPS a window from 2 to 5 ms contains
+no frame. Processing the frame at time zero warms up the detector only.
+
+The report stays incomplete until both streams close and the saved video
+passes the existing decode and frame-count checks. A write exception does
+not count the failed frame. Before verification, `frames_written` counts
+calls that returned from the writer, which alone cannot prove decodability.
+Check `completed` and `output_verification` together. On failure retain
+the error and use fresh output paths for a retry.
+
+A separate standard-library regression suite uses temporary empty input
+files and simulated capture, detector, writer and verifier. Run from the
+repository root with Python 3.
+
+    python3 -m unittest discover -s tests -p test_diagnostic_completion.py -v
+
+These nine cases check bookkeeping and error propagation only. Continue
+to use the isolated launcher for the video suite and for any real inputs.
+
 ### Uncertain heuristic assessments (2026-10-19)
 
 The isolated demo separates three kinds of information:

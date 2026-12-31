@@ -2,6 +2,8 @@
 
 ## Verified scope
 
+**Recorded 2026-12-31:** The integrated documentation/code tree passed two focused pre-merge CI jobs: [CLI/EOF verification](https://github.com/youseefahmed794/fire-smoke-detection/actions/runs/52969388478) (3 CLI + 7 mocked-decoder tests) and [offline evaluator verification](https://github.com/youseefahmed794/fire-smoke-detection/actions/runs/52969388488) (13 tests plus the synthetic evaluator CLI). The merged tree `d0d75066343d66c85b4094224a9d5c09f9d3c003` matches that verified candidate. These 23 focused checks are separate from the historical 31-test environment checks below. No separate post-merge CI, real-model inference rerun, fire/smoke detection accuracy, or operational safety validation is claimed.
+
 This launcher runs headlessly on the CPU and prints a JSON summary. The default
 is still a bounded 10-frame check with no saved video. Explicit `--full-video`
 processes through end of file, and `--save-video` saves the detector's existing

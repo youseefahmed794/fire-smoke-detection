@@ -2,7 +2,7 @@ name: Offline evaluator tests
 
 'on':
   pull_request:
-    branches: [main]
+    branches: [main, review/fire-smoke-offline-evaluator-2026-12-30]
     paths:
       - '.github/workflows/offline-evaluator-tests.yml'
       - 'evaluation/**'

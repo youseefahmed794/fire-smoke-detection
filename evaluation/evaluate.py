@@ -83,6 +83,12 @@ def validate_fixture(payload):
     if payload.get("prediction_scope") != "post_nms_model_candidates":
         raise ValueError("prediction_scope must be post_nms_model_candidates")
     floor = number(payload.get("source_confidence_floor"), "source_confidence_floor", 0.0, 1.0)
+    annotated_classes = payload.get("annotated_classes", list(CLASSES))
+    if (not isinstance(annotated_classes, list) or not 1 <= len(annotated_classes) <= len(CLASSES)
+            or any(not isinstance(label, str) or label not in CLASSES for label in annotated_classes)
+            or len(set(annotated_classes)) != len(annotated_classes)):
+        raise ValueError("annotated_classes must be a non-empty array of unique fire/smoke names")
+    scored_classes = tuple(label for label in CLASSES if label in annotated_classes)
     frames = require_list(payload.get("frames"), "frames", MAX_FRAMES)
     if not frames:
         raise ValueError("frames must contain at least one explicit frame (which may be empty)")
@@ -98,10 +104,12 @@ def validate_fixture(payload):
             raise ValueError(f"{where}.frame_index: duplicate frame index")
         seen.add(frame_index)
         ground_truth = read_objects(frame.get("ground_truth"), where + ".ground_truth")
+        if any(obj["class"] not in scored_classes for obj in ground_truth):
+            raise ValueError(f"{where}.ground_truth: label is outside declared annotated_classes")
         predictions = read_objects(frame.get("predictions"), where + ".predictions",
                                    predictions=True, confidence_floor=floor)
         validated.append((frame_index, ground_truth, predictions))
-    return kind, floor, sorted(validated, key=lambda frame: frame[0])
+    return kind, floor, sorted(validated, key=lambda frame: frame[0]), scored_classes
 
 
 def iou(left, right):
@@ -160,25 +168,34 @@ def match_frame(ground_truth, predictions, label, min_iou, min_confidence):
 
 
 def evaluate(payload, min_iou=0.5, min_confidence=0.4):
-    kind, floor, frames = validate_fixture(payload)
+    kind, floor, frames, scored_classes = validate_fixture(payload)
     min_iou = number(min_iou, "min_iou", 0.0, 1.0)
     if min_iou == 0:
         raise ValueError("min_iou must be greater than zero")
     min_confidence = number(min_confidence, "min_confidence", floor, 1.0)
-    totals = {label: Counter() for label in CLASSES}
+    totals = {label: Counter() for label in scored_classes}
+    partial_scope = scored_classes != CLASSES
+    unscored_predictions = 0
     frame_results = []
     empty_truth_frames = 0
     empty_frames = 0
     for frame_index, ground_truth, predictions in frames:
+        skipped = sum(obj["class"] not in scored_classes for obj in predictions)
+        unscored_predictions += skipped
+        if partial_scope:
+            predictions = [obj for obj in predictions if obj["class"] in scored_classes]
         empty_truth_frames += not ground_truth
         empty_frames += not ground_truth and not predictions
         per_class = {}
-        for label in CLASSES:
+        for label in scored_classes:
             counts = match_frame(ground_truth, predictions, label, min_iou, min_confidence)
             totals[label].update(counts)
             per_class[label] = metrics(counts)
-        frame_results.append({"frame_index": frame_index, "per_class": per_class})
-    aggregated = {label: metrics(totals[label]) for label in CLASSES}
+        frame_result = {"frame_index": frame_index, "per_class": per_class}
+        if partial_scope:
+            frame_result["unscored_predictions"] = skipped
+        frame_results.append(frame_result)
+    aggregated = {label: metrics(totals[label]) for label in scored_classes}
     micro_counts = Counter()
     for counts in totals.values():
         micro_counts.update(counts)
@@ -192,7 +209,7 @@ def evaluate(payload, min_iou=0.5, min_confidence=0.4):
         }[field]
         values = [numerator / denominator for numerator, denominator in pairs if denominator]
         return round(sum(values) / len(values), 6) if values else None
-    return {
+    report = {
         "schema_version": 1,
         "fixture_kind": kind,
         "scope": ("synthetic bookkeeping demonstration; NOT measured detector accuracy"
@@ -218,6 +235,17 @@ def evaluate(payload, min_iou=0.5, min_confidence=0.4):
             "Input frame coverage, resized coordinates and labels are the caller's responsibility.",
         ],
     }
+    if partial_scope:
+        report["annotated_classes"] = list(scored_classes)
+        report["unannotated_classes"] = [label for label in CLASSES if label not in scored_classes]
+        report["unscored_predictions"] = unscored_predictions
+        report["scope"] += "; partial annotation scope only, not a joint fire/smoke score"
+        report["limitations"].append(
+            "Micro/macro scores and empty-frame counts refer only to declared annotated classes. "
+            "All candidates in unannotated classes are counted separately as unscored, "
+            "regardless of confidence threshold; absence of ground truth does not imply absence of that class."
+        )
+    return report
 
 
 def reject_constant(value):

@@ -212,8 +212,18 @@ demo then prints `DEMO_RESULT` with processed/written frame counts, selected-lab
 frame counts, CPU throughput, elapsed time, completion status, and the output path.
 Exit codes are `0` for success, `1` for a runtime/isolation failure,
 `2` for invalid CLI arguments, and `124` for the subprocess time limit. A shorter
-video stops at end of file; zero decoded frames is an error. Inference errors
-fail the demo rather than silently appearing as "no detection."
+video stops at end of file; zero decoded frames is an error. When the decoder
+reports EOF and a positive source frame count is known, any mismatch with the
+decoded count makes both bounded and full runs fail as partial. A deliberate
+frame-limit stop is still successful without claiming the source was exhausted.
+Inference errors fail the demo rather than silently appearing as "no detection."
+
+Credential-free EOF-accounting regression tests use mocked decoder/model
+interfaces without loading weights or media:
+
+```bash
+python -I -B -m unittest discover -s tests -p test_bounded_eof.py
+```
 
 To select other existing local assets, pass `--video`, `--model`, and
 `--screen-model`. For example, use `--model models_weights/firedetect-11x.pt` to
@@ -254,6 +264,17 @@ the output path and integer `frames_written` from your own run. Previous local
 outputs are not included in a checkout. The expected count must be the recorded
 `frames_written`, not an assumed full-source count for a partial run.
 Missing assets and output-verification failures produce errors.
+
+`--verify-output` is read-only: combine it with `--expected-frames` and optional
+`--timeout`, not `--save-video`, `--full-video`, or `--max-frames`. The standalone
+standard-library preflight checks these argument combinations without importing
+OpenCV/Ultralytics, loading weights, or reading media:
+
+```bash
+python -I -B -m unittest discover -s tests -p test_cli_preflight.py
+```
+
+These CLI checks are separate from the full isolated demo runtime suite.
 
 ### Uncertain heuristic assessments (2026-10-19)
 

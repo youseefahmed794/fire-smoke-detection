@@ -172,8 +172,10 @@ def run_video(video, model, screen_model, max_frames=10, *, output_path=None,
                 print("DEMO_PROGRESS " + json.dumps(snapshot(), sort_keys=True), flush=True)
         if count == 0 and stop_reason != "timeout":
             raise RuntimeError("No video frames could be decoded")
-        if max_frames is None and stop_reason == "end_of_video" and source_frames and count != source_frames:
-            raise RuntimeError("Video ended before its advertised frame count; output is partial")
+        # Only compare metadata when the decoder actually reports EOF, including bounded runs.
+        # Reaching an explicit frame limit without an EOF probe remains a valid partial run.
+        if stop_reason == "end_of_video" and source_frames and count != source_frames:
+            raise RuntimeError("Decoded video frame count differs from the advertised count at EOF; output is partial")
     except BaseException as error:
         stop_reason = "error"
         error_text = type(error).__name__ + ": " + str(error)

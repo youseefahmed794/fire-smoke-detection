@@ -1,0 +1,32 @@
+name: Offline evaluator tests
+
+'on':
+  pull_request:
+    branches: [main, review/fire-smoke-offline-evaluator-2026-12-30]
+    paths:
+      - '.github/workflows/offline-evaluator-tests.yml'
+      - 'evaluation/**'
+      - 'tests/test_detection_evaluator.py'
+
+permissions:
+  contents: read
+
+jobs:
+  evaluator-tests:
+    # No credentials or private data are needed; run same-repository PRs only.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Offline evaluator tests (standard library)
+        run: |
+          python3.12 --version
+          python3.12 -I -B -m unittest discover -s tests -p test_detection_evaluator.py -v
+      - name: Exercise synthetic fixture CLI (not model performance)
+        run: python3.12 -I -B evaluation/evaluate.py --input evaluation/synthetic_fixture.json

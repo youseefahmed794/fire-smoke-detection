@@ -1,0 +1,36 @@
+name: Lightweight demo tests
+
+'on':
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/lightweight-demo-tests.yml'
+      - 'README.md'
+      - 'local_video_demo.py'
+      - 'src/local_video_demo.py'
+      - 'src/detection_status.py'
+      - 'tests/test_cli_preflight.py'
+      - 'tests/test_bounded_eof.py'
+
+permissions:
+  contents: read
+
+jobs:
+  lightweight-tests:
+    # No credentials or private data are needed; run same-repository PRs only.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: CLI preflight (standard library)
+        run: |
+          python3.12 --version
+          python3.12 -I -B -m unittest discover -s tests -p test_cli_preflight.py -v
+      - name: Bounded EOF (mocked decoder and model)
+        run: python3.12 -I -B -m unittest discover -s tests -p test_bounded_eof.py -v

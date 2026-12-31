@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "synthetic",
+  "coordinate_space": "resized_frame_xyxy",
+  "prediction_scope": "post_nms_model_candidates",
+  "source_confidence_floor": 0,
+  "frames": [
+    {
+      "frame_index": 0,
+      "ground_truth": [],
+      "predictions": []
+    },
+    {
+      "frame_index": 1,
+      "ground_truth": [
+        {
+          "class": "Fire",
+          "box": [
+            0,
+            0,
+            10,
+            10
+          ]
+        }
+      ],
+      "predictions": [
+        {
+          "class": "fire",
+          "box": [
+            0,
+            0,
+            10,
+            10
+          ],
+          "confidence": 0.9
+        },
+        {
+          "class": "Fire",
+          "box": [
+            1,
+            1,
+            9,
+            9
+          ],
+          "confidence": 0.8
+        },
+        {
+          "class": "smoke",
+          "box": [
+            0,
+            0,
+            10,
+            10
+          ],
+          "confidence": 0.7
+        },
+        {
+          "class": "fire",
+          "box": [
+            40,
+            40,
+            50,
+            50
+          ],
+          "confidence": 0.2
+        }
+      ]
+    },
+    {
+      "frame_index": 2,
+      "ground_truth": [
+        {
+          "class": "smoke",
+          "box": [
+            10,
+            10,
+            20,
+            20
+          ]
+        }
+      ],
+      "predictions": []
+    },
+    {
+      "frame_index": 3,
+      "ground_truth": [
+        {
+          "class": "smoke",
+          "box": [
+            10,
+            10,
+            20,
+            20
+          ]
+        },
+        {
+          "class": "fire",
+          "box": [
+            0,
+            0,
+            10,
+            10
+          ]
+        }
+      ],
+      "predictions": [
+        {
+          "class": "smoke",
+          "box": [
+            10,
+            10,
+            20,
+            20
+          ],
+          "confidence": 0.7
+        },
+        {
+          "class": "fire",
+          "box": [
+            0,
+            0,
+            5,
+            10
+          ],
+          "confidence": 0.8
+        },
+        {
+          "class": "fire",
+          "box": [
+            40,
+            40,
+            50,
+            50
+          ],
+          "confidence": 0.4
+        }
+      ]
+    },
+    {
+      "frame_index": 4,
+      "ground_truth": [],
+      "predictions": [
+        {
+          "class": "smoke",
+          "box": [
+            10,
+            10,
+            20,
+            20
+          ],
+          "confidence": 0.5
+        }
+      ]
+    }
+  ]
+}

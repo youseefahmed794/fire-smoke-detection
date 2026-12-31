@@ -225,12 +225,19 @@ def arguments(argv=None):
             parser.error("diagnostic mode cannot be combined with other modes")
         if not args.isolated_worker and not args.save_video:
             parser.error("diagnostic mode requires --save-video")
+    # Output verification is read-only and must not accept ignored processing flags.
+    # Check explicit --max-frames before assigning the inference-mode default.
+    if args.verify_output is not None:
+        if not args.verify_output or args.expected_frames is None or args.expected_frames < 1:
+            parser.error("--verify-output requires a non-empty path and a positive --expected-frames")
+        if args.save_video or args.full_video or args.max_frames is not None:
+            parser.error("--verify-output cannot be combined with video-processing options")
+    elif args.expected_frames is not None:
+        parser.error("--expected-frames requires --verify-output")
     if args.max_frames is None and not args.full_video:
         args.max_frames = 10
     if (args.max_frames is not None and args.max_frames < 1) or not 1 <= args.timeout <= 900:
         parser.error("max-frames must be positive and timeout must be between 1 and 900 seconds")
-    if args.verify_output and (args.expected_frames is None or args.expected_frames < 1):
-        parser.error("--verify-output requires a positive --expected-frames")
     if args.run_tests and (args.save_video or args.full_video or args.verify_output):
         parser.error("--run-tests cannot be combined with video-processing options")
     return args
@@ -259,7 +266,7 @@ def main(argv=None):
                        "--deadline", str(hard_deadline - grace)]
             if args.full_video:
                 command.append("--full-video")
-            else:
+            elif args.verify_output is None:
                 command.extend(["--max-frames", str(args.max_frames)])
             if output is not None:
                 command.extend(["--output-path", str(output), "--report-path", str(report)])

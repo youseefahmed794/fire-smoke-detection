@@ -41,6 +41,14 @@ predictions. See [synthetic_fixture.json](synthetic_fixture.json).
   the source detector's minimum confidence at inference. The evaluator refuses
   a confidence threshold below this floor, since removed predictions cannot be
   recovered.
+- `annotated_classes` (optional): explicitly declare the classes independently
+  annotated in every supplied frame (one or both of `fire`, `smoke`, unique,
+  lowercase). When omitted, both classes are assumed as in the original schema.
+  A one-class scope rejects ground-truth boxes outside that declaration, scores
+  only the annotated class and counts all candidates in the other class as
+  `unscored_predictions` regardless of confidence. Micro/macro and empty-frame
+  counts apply only to scored classes; do not interpret them as joint scores.
+  This field declares scope but cannot authenticate annotation completeness.
 - `frames`: nonempty array of objects with a unique nonnegative integer
   `frame_index`, explicit `ground_truth` array and explicit `predictions`
   array. Include labelled negative/empty frames, not only frames with boxes.
@@ -111,6 +119,16 @@ The cases include a duplicate, a wrong-class prediction, a missed smoke box,
 an IoU exactly equal to 0.5, a confidence exactly equal to 0.4, a negative
 frame false positive, and an empty frame. These are arithmetic regression
 fixtures, **not model measurements**.
+
+## Partial annotation safety
+
+When only smoke is independently annotated, include `"annotated_classes":
+["smoke"]` and keep all raw candidates. The evaluator validates every candidate,
+but will not classify fire predictions as false positives or silently assign
+fire scores. It reports the declared and unannotated classes plus unscored
+candidate counts per frame and in aggregate. The original full-class fixture
+and its report are unchanged. This is a label-scope guard only: no new media,
+model inference, ground-truth labels, or performance measurements are provided.
 
 ## Limitations
 

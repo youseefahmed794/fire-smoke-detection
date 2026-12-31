@@ -59,6 +59,73 @@ class EvaluatorTests(unittest.TestCase):
                          (3, 4, 1, 1, 0.428571, 0.75, 0.545455))
         self.assertEqual(report["macro"], {"precision": 0.416667, "recall": 0.75, "f1": 0.533333})
 
+    def test_partial_annotation_scope_excludes_unknown_fire_labels(self):
+        box = [0, 0, 10, 10]
+        payload = empty_fixture([
+            {"frame_index": 0, "ground_truth": [{"class": "smoke", "box": box}],
+             "predictions": [{"class": "smoke", "box": box, "confidence": .9},
+                             {"class": "fire", "box": box, "confidence": .8}]},
+            {"frame_index": 1, "ground_truth": [],
+             "predictions": [{"class": "fire", "box": box, "confidence": .1}]},
+        ])
+        payload["annotated_classes"] = ["smoke"]
+        report = evaluator.evaluate(payload, min_confidence=.4)
+        self.assertEqual(report["annotated_classes"], ["smoke"])
+        self.assertEqual(report["unannotated_classes"], ["fire"])
+        self.assertIn("not a joint fire/smoke score", report["scope"])
+        self.assertIn("NOT measured", report["scope"])
+        self.assertEqual(set(report["per_class"]), {"smoke"})
+        self.assertEqual(report["micro"], report["per_class"]["smoke"])
+        self.assertEqual((report["micro"]["tp"], report["micro"]["fp"],
+                          report["micro"]["fn"]), (1, 0, 0))
+        self.assertEqual(report["macro"], {"precision": 1.0, "recall": 1.0, "f1": 1.0})
+        self.assertEqual(report["unscored_predictions"], 2)
+        self.assertEqual(report["frames_without_ground_truth_or_predictions"], 1)
+        self.assertEqual([r["unscored_predictions"] for r in report["frames"]], [1, 1])
+        stricter = evaluator.evaluate(payload, min_confidence=.95)
+        self.assertEqual(stricter["unscored_predictions"], 2)
+        self.assertEqual(stricter["micro"]["fn"], 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "partial.json"
+            data.write_text(json.dumps(payload), encoding="utf-8")
+            actual = cli("--input", data)
+            self.assertEqual(actual.returncode, 0, actual.stderr)
+            result = json.loads(actual.stdout)
+            result.pop("input_sha256")
+            self.assertEqual(result, report)
+
+    def test_unannotated_predictions_cannot_invent_perfect_or_joint_score(self):
+        payload = empty_fixture([{"frame_index": 0, "ground_truth": [],
+                                  "predictions": [{"class": "smoke", "box": [0, 0, 2, 2],
+                                                   "confidence": .8}]}])
+        payload["annotated_classes"] = ["fire"]
+        report = evaluator.evaluate(payload)
+        self.assertEqual(set(report["per_class"]), {"fire"})
+        self.assertEqual(report["unscored_predictions"], 1)
+        self.assertEqual(report["macro"], {"precision": None, "recall": None, "f1": None})
+        self.assertIsNone(report["micro"]["precision"])
+        self.assertEqual(report["micro"]["fp"], 0)
+
+    def test_partial_scope_metadata_validation_and_default_compatibility(self):
+        baseline = evaluator.evaluate(load_fixture())
+        payload = load_fixture()
+        payload["annotated_classes"] = ["smoke", "fire"]
+        self.assertEqual(evaluator.evaluate(payload), baseline)
+        for value in (["fire", "fire"], [], "smoke", ["unknown"], [["fire"]], None):
+            invalid = empty_fixture()
+            invalid["annotated_classes"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                evaluator.evaluate(invalid)
+        payload["annotated_classes"] = ["smoke"]
+        with self.assertRaises(ValueError):
+            evaluator.evaluate(payload)  # fixture contains fire labels; metadata is contradictory
+        malformed = empty_fixture([{"frame_index": 1, "ground_truth": [],
+                                    "predictions": [{"class": "unknown", "box": [0, 0, 2, 2],
+                                                     "confidence": .9}]}])
+        malformed["annotated_classes"] = ["smoke"]
+        with self.assertRaises(ValueError):
+            evaluator.evaluate(malformed)
+
     def test_empty_frame_has_no_invented_perfect_score(self):
         report = evaluator.evaluate(empty_fixture())
         for values in [report["micro"], *report["per_class"].values()]:
